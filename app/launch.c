@@ -1352,6 +1352,7 @@ int main(int argc, char **argv) {
     child_env[ei++] = env_adrv;
     child_env[ei++] = "ALSA_CONFIG_DIR=/data/device/runtime/1/share/alsa";
     child_env[ei++] = "ALSA_CONFIG_PATH=/data/device/runtime/1/share/alsa/alsa.conf";
+    child_env[ei++] = "ALSA_PLUGIN_DIR=/data/device/runtime/1/lib/alsa-lib";
     child_env[ei++] = "PIPEWIRE_RUNTIME_DIR=/run/pipewire";
     child_env[ei++] = "PIPEWIRE_CONFIG_DIR=/data/device/runtime/1/share/pipewire";
     child_env[ei++] = "PIPEWIRE_MODULE_DIR=/data/device/runtime/1/lib/pipewire-0.3";

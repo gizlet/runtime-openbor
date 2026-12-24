@@ -434,6 +434,9 @@ pw_env_out=$(PATH="$FAKE_BIN:$PATH" \
 for expected_env in \
     'ENV SDL_VIDEODRIVER=kmsdrm' \
     'ENV SDL_AUDIODRIVER=alsa' \
+    'ENV ALSA_CONFIG_DIR=/data/device/runtime/1/share/alsa' \
+    'ENV ALSA_CONFIG_PATH=/data/device/runtime/1/share/alsa/alsa.conf' \
+    'ENV ALSA_PLUGIN_DIR=/data/device/runtime/1/lib/alsa-lib' \
     'ENV PIPEWIRE_RUNTIME_DIR=/run/pipewire' \
     'ENV PIPEWIRE_CONFIG_DIR=/data/device/runtime/1/share/pipewire' \
     'ENV PIPEWIRE_MODULE_DIR=/data/device/runtime/1/lib/pipewire-0.3' \
@@ -495,6 +498,82 @@ PY
     fi
 fi
 echo "PASS: PipeWire env vars, SDL_GAMECONTROLLERCONFIG, optional /run/pipewire ro bind mount, and socket group forwarding"
+
+# Verify real ALSA snd_pcm_open resolves external PCM plugins via ALSA_PLUGIN_DIR from Runtime 1.
+mkdir -p "$MOCK_RT1/lib/alsa-lib"
+cat <<'EOF' > /tmp/giztest_pcm.c
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <alsa/asoundlib.h>
+#include <alsa/pcm_external.h>
+
+SND_PCM_PLUGIN_DEFINE_FUNC(giztest) {
+    (void)pcmp; (void)name; (void)root; (void)conf; (void)stream; (void)mode;
+    const char *marker = getenv("GIZTEST_ALSA_MARKER");
+    if (marker && marker[0]) {
+        FILE *f = fopen(marker, "w");
+        if (f) {
+            fputs("loaded_from_rt1_alsa_plugin_dir\n", f);
+            fclose(f);
+        }
+    }
+    return -ENODEV;
+}
+SND_PCM_PLUGIN_SYMBOL(giztest);
+EOF
+gcc -shared -fPIC -DPIC -O2 /tmp/giztest_pcm.c -lasound -o "$MOCK_RT1/lib/alsa-lib/libasound_module_pcm_giztest.so"
+
+cat <<'EOF' > /tmp/alsa_probe.c
+#include <alsa/asoundlib.h>
+int main(void) {
+    snd_pcm_t *pcm = NULL;
+    (void)snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0);
+    if (pcm) {
+        snd_pcm_close(pcm);
+    }
+    return 0;
+}
+EOF
+gcc -O2 /tmp/alsa_probe.c -lasound -o /tmp/alsa_probe
+
+cat <<'EOF' > "$MOCK_RT1/share/alsa/alsa.conf"
+pcm.default {
+    type giztest
+}
+EOF
+
+ALSA_MARKER=/tmp/alsa-plugin-marker
+rm -f "$ALSA_MARKER"
+# Negative control: pointing ALSA_PLUGIN_DIR at an empty directory must NOT load the plugin.
+env -i \
+    ALSA_CONFIG_DIR="$MOCK_RT1/share/alsa" \
+    ALSA_CONFIG_PATH="$MOCK_RT1/share/alsa/alsa.conf" \
+    ALSA_PLUGIN_DIR=/nonexistent-alsa-plugins \
+    GIZTEST_ALSA_MARKER="$ALSA_MARKER" \
+    "$MOCK_RT1/lib/ld-linux-aarch64.so.1" --inhibit-cache --library-path "$MOCK_RT1/lib" \
+    /tmp/alsa_probe 2>/dev/null || true
+if [ -f "$ALSA_MARKER" ]; then
+    echo "FAIL: ALSA plugin unexpectedly loaded with invalid ALSA_PLUGIN_DIR" >&2
+    exit 1
+fi
+
+# With ALSA_PLUGIN_DIR exported by bin/launch (remapped to MOCK_RT1), libasound MUST load the plugin.
+alsa_plugin_rel=$(printf '%s\n' "$pw_env_out" | awk -F= '$1 == "ENV ALSA_PLUGIN_DIR" { print $2 }')
+alsa_plugin_dir="${alsa_plugin_rel/\/data\/device\/runtime\/1/$MOCK_RT1}"
+env -i \
+    ALSA_CONFIG_DIR="$MOCK_RT1/share/alsa" \
+    ALSA_CONFIG_PATH="$MOCK_RT1/share/alsa/alsa.conf" \
+    ALSA_PLUGIN_DIR="$alsa_plugin_dir" \
+    GIZTEST_ALSA_MARKER="$ALSA_MARKER" \
+    "$MOCK_RT1/lib/ld-linux-aarch64.so.1" --inhibit-cache --library-path "$MOCK_RT1/lib" \
+    /tmp/alsa_probe 2>/tmp/alsa_probe.err || true
+grep -Fxq 'loaded_from_rt1_alsa_plugin_dir' "$ALSA_MARKER" || {
+    cat /tmp/alsa_probe.err >&2 || true
+    echo "FAIL: ALSA snd_pcm_open did not load plugin via ALSA_PLUGIN_DIR=$alsa_plugin_dir" >&2
+    exit 1
+}
+echo "PASS: ALSA snd_pcm_open loads external PCM plugin via ALSA_PLUGIN_DIR ($alsa_plugin_rel)"
 
 for bad_entry in '../etc/passwd' '/etc/passwd' 'mods/../secret.pak' 'mods\sample.pak'; do
     if "$RT/bin/launch" run --dir="$FAKE_GAME" --entry="$bad_entry" --save="$FAKE_SAVE" 2>/dev/null; then
