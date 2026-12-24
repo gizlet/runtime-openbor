@@ -1,0 +1,44 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//runtime:defs.bzl", "forky_cc_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+forky_cc_binary(
+    name = "launch",
+    srcs = [
+        "launch.c",
+        "openbor_cfg.c",
+        "openbor_cfg.h",
+    ],
+    copts = [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    sysroot = "//runtime:forky_sysroot",
+)
+
+filegroup(
+    name = "launch_relink",
+    srcs = [":launch"],
+    output_group = "relink",
+)
+
+cc_test(
+    name = "openbor_cfg_test",
+    srcs = [
+        "openbor_cfg.c",
+        "openbor_cfg.h",
+        "openbor_cfg_test.c",
+    ],
+    copts = [
+        "-std=c11",
+        "-D_DEFAULT_SOURCE",
+        "-D_DARWIN_C_SOURCE",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+)
