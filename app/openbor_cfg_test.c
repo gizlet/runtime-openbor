@@ -9,6 +9,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+static void join_path(char *dst, size_t dst_sz, const char *base, const char *rel) {
+    size_t blen = strlen(base);
+    size_t rlen = strlen(rel);
+    assert(blen + 1 + rlen + 1 <= dst_sz);
+    memcpy(dst, base, blen);
+    dst[blen] = '/';
+    memcpy(dst + blen + 1, rel, rlen + 1);
+}
+
 static void create_empty_file(const char *path) {
     FILE *f = fopen(path, "wb");
     assert(f != NULL);
@@ -74,16 +83,16 @@ static void test_workspace_file_and_dir_and_symlink_defense(void) {
 
     char game_dir[PATH_MAX], save_dir[PATH_MAX], paks_sub[PATH_MAX];
     char pak1[PATH_MAX], pak2[PATH_MAX], raw_entry[PATH_MAX];
-    snprintf(game_dir, sizeof(game_dir), "%s/game", tmp);
-    snprintf(save_dir, sizeof(save_dir), "%s/save", tmp);
-    snprintf(paks_sub, sizeof(paks_sub), "%s/mods", game_dir);
+    join_path(game_dir, sizeof(game_dir), tmp, "game");
+    join_path(save_dir, sizeof(save_dir), tmp, "save");
+    join_path(paks_sub, sizeof(paks_sub), game_dir, "mods");
     assert(mkdir(game_dir, 0755) == 0);
     assert(mkdir(save_dir, 0755) == 0);
     assert(mkdir(paks_sub, 0755) == 0);
 
-    snprintf(pak1, sizeof(pak1), "%s/alpha.pak", paks_sub);
-    snprintf(pak2, sizeof(pak2), "%s/beta.PAK", paks_sub);
-    snprintf(raw_entry, sizeof(raw_entry), "%s/custommod", game_dir);
+    join_path(pak1, sizeof(pak1), paks_sub, "alpha.pak");
+    join_path(pak2, sizeof(pak2), paks_sub, "beta.PAK");
+    join_path(raw_entry, sizeof(raw_entry), game_dir, "custommod");
     create_empty_file(pak1);
     create_empty_file(pak2);
     create_empty_file(raw_entry);
@@ -94,36 +103,36 @@ static void test_workspace_file_and_dir_and_symlink_defense(void) {
     assert(strcmp(pak_arg, "Paks/alpha.pak") == 0);
 
     char link_path[PATH_MAX];
-    snprintf(link_path, sizeof(link_path), "%s/work/Saves", save_dir);
+    join_path(link_path, sizeof(link_path), save_dir, "work/Saves");
     assert_symlink_target(link_path, "../Saves");
-    snprintf(link_path, sizeof(link_path), "%s/work/ScreenShots", save_dir);
+    join_path(link_path, sizeof(link_path), save_dir, "work/ScreenShots");
     assert_symlink_target(link_path, "../ScreenShots");
-    snprintf(link_path, sizeof(link_path), "%s/work/Logs", save_dir);
+    join_path(link_path, sizeof(link_path), save_dir, "work/Logs");
     assert_symlink_target(link_path, "../Logs");
-    snprintf(link_path, sizeof(link_path), "%s/work/Paks/alpha.pak", save_dir);
+    join_path(link_path, sizeof(link_path), save_dir, "work/Paks/alpha.pak");
     assert_symlink_target(link_path, pak1);
 
     /* Case 2: Non-.pak file entry gets .pak suffix in Paks/ and stale symlink is cleared */
     assert(openbor_prepare_workspace(save_dir, game_dir, "custommod", pak_arg, sizeof(pak_arg)) == 0);
     assert(strcmp(pak_arg, "Paks/custommod.pak") == 0);
-    snprintf(link_path, sizeof(link_path), "%s/work/Paks/alpha.pak", save_dir);
+    join_path(link_path, sizeof(link_path), save_dir, "work/Paks/alpha.pak");
     assert(access(link_path, F_OK) != 0);
-    snprintf(link_path, sizeof(link_path), "%s/work/Paks/custommod.pak", save_dir);
+    join_path(link_path, sizeof(link_path), save_dir, "work/Paks/custommod.pak");
     assert_symlink_target(link_path, raw_entry);
 
     /* Case 3: Directory entry with multiple .pak files exposes all and clears pak_arg */
     assert(openbor_prepare_workspace(save_dir, game_dir, "mods", pak_arg, sizeof(pak_arg)) == 0);
     assert(pak_arg[0] == '\0');
-    snprintf(link_path, sizeof(link_path), "%s/work/Paks/alpha.pak", save_dir);
+    join_path(link_path, sizeof(link_path), save_dir, "work/Paks/alpha.pak");
     assert_symlink_target(link_path, pak1);
-    snprintf(link_path, sizeof(link_path), "%s/work/Paks/beta.PAK", save_dir);
+    join_path(link_path, sizeof(link_path), save_dir, "work/Paks/beta.PAK");
     assert_symlink_target(link_path, pak2);
 
     /* Case 4: Symlink escape defense on save_dir/Saves */
     char evil_save[PATH_MAX], victim_dir[PATH_MAX], evil_saves_link[PATH_MAX];
-    snprintf(evil_save, sizeof(evil_save), "%s/evil-save", tmp);
-    snprintf(victim_dir, sizeof(victim_dir), "%s/victim", tmp);
-    snprintf(evil_saves_link, sizeof(evil_saves_link), "%s/Saves", evil_save);
+    join_path(evil_save, sizeof(evil_save), tmp, "evil-save");
+    join_path(victim_dir, sizeof(victim_dir), tmp, "victim");
+    join_path(evil_saves_link, sizeof(evil_saves_link), evil_save, "Saves");
     assert(mkdir(evil_save, 0755) == 0);
     assert(mkdir(victim_dir, 0755) == 0);
     assert(symlink(victim_dir, evil_saves_link) == 0);

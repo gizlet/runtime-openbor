@@ -75,7 +75,7 @@ res = subprocess.run(
 if res.returncode != 0:
     sys.stderr.write(res.stdout + res.stderr)
     raise SystemExit(f"host UID 20001 OpenBOR launch failed: {res.returncode}")
-assert "DRY_RUN root=/ save=/save cwd=/save/work pak=Paks/demo.pak ld_ok=1 rt1_ok=1 game_ro=1" in res.stdout, res.stdout
+assert "DRY_RUN root=/ save=/save cwd=/save/work pak=Paks/demo.pak ld_ok=1 rt1_ok=1 game_ro=1 caps_zero=1 remount_denied=1" in res.stdout, res.stdout
 for sub in ("Saves", "ScreenShots", "Logs", "work/Paks"):
     p = pathlib.Path(save) / sub
     assert p.is_dir(), f"missing host UID 20001 {sub}"

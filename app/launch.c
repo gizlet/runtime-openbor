@@ -8,6 +8,7 @@
 #include <grp.h>
 #include <libgen.h>
 #include <limits.h>
+#include <linux/capability.h>
 #include <linux/loop.h>
 #include <linux/prctl.h>
 #include <poll.h>
@@ -740,6 +741,67 @@ static int wait_init_monitoring(pid_t app_pid, int death_read_fd, int wake_read_
     }
 }
 
+static int drop_all_capabilities(void) {
+    /* Drop every capability from the bounding set while still privileged in the namespace. */
+    for (int cap = 0; cap < 128; cap++) {
+        int present = prctl(PR_CAPBSET_READ, (unsigned long)cap, 0, 0, 0);
+        if (present < 0) {
+            break;
+        }
+        if (present == 1) {
+            if (prctl(PR_CAPBSET_DROP, (unsigned long)cap, 0, 0, 0) != 0 &&
+                errno != EINVAL && errno != EPERM) {
+                return -1;
+            }
+        }
+    }
+#ifdef PR_CAP_AMBIENT
+    (void)prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0);
+#endif
+    struct __user_cap_header_struct hdr;
+    struct __user_cap_data_struct data[2];
+    memset(&hdr, 0, sizeof(hdr));
+    memset(data, 0, sizeof(data));
+    hdr.version = _LINUX_CAPABILITY_VERSION_3;
+    hdr.pid = 0;
+    if (syscall(SYS_capset, &hdr, data) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int proc_caps_all_zero(void) {
+    FILE *f = fopen("/proc/self/status", "re");
+    if (!f) {
+        return 0;
+    }
+    int seen_eff = 0, seen_prm = 0, seen_inh = 0, ok = 1;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        const char *val = NULL;
+        if (strncmp(line, "CapEff:\t", 8) == 0) {
+            seen_eff = 1;
+            val = line + 8;
+        } else if (strncmp(line, "CapPrm:\t", 8) == 0) {
+            seen_prm = 1;
+            val = line + 8;
+        } else if (strncmp(line, "CapInh:\t", 8) == 0) {
+            seen_inh = 1;
+            val = line + 8;
+        }
+        if (val) {
+            for (const char *q = val; *q && *q != '\n' && *q != '\r'; q++) {
+                if (*q != '0') {
+                    ok = 0;
+                    break;
+                }
+            }
+        }
+    }
+    fclose(f);
+    return ok && seen_eff && seen_prm && seen_inh;
+}
+
 static void usage(FILE *out) {
     fprintf(out,
         "Usage: launch run --dir=<app_dir> --entry=<relpath> --save=<save_dir> [-- <openbor args...>]\n"
@@ -1227,7 +1289,14 @@ int main(int argc, char **argv) {
             _exit(1);
         }
     }
-    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    if (drop_all_capabilities() != 0) {
+        perror("launch: drop capabilities");
+        _exit(1);
+    }
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+        perror("launch: PR_SET_NO_NEW_PRIVS");
+        _exit(1);
+    }
 
     /* Prepare isolated /save/work with Paks/, Saves/, ScreenShots/, Logs/. */
     char pak_arg[PATH_MAX];
@@ -1304,12 +1373,17 @@ int main(int argc, char **argv) {
         snprintf(game_entry_path, sizeof(game_entry_path), "/game/%s", entry_arg);
         struct statvfs sv;
         int game_ro = (statvfs(game_entry_path, &sv) == 0 && (sv.f_flag & ST_RDONLY) != 0) ? 1 : 0;
-        printf("DRY_RUN root=/ save=/save cwd=%s pak=%s ld_ok=%d rt1_ok=%d game_ro=%d\n",
+        int caps_zero = proc_caps_all_zero();
+        int remount_denied = (mount(NULL, "/game", NULL, MS_REMOUNT | MS_BIND, NULL) != 0 &&
+                              (errno == EPERM || errno == EACCES)) ? 1 : 0;
+        printf("DRY_RUN root=/ save=/save cwd=%s pak=%s ld_ok=%d rt1_ok=%d game_ro=%d caps_zero=%d remount_denied=%d\n",
                cwd_buf,
                pak_arg[0] ? pak_arg : "(menu)",
                access("/lib/ld-linux-aarch64.so.1", X_OK) == 0 ? 1 : 0,
                access("/data/device/runtime/1/lib/libc.so.6", R_OK) == 0 ? 1 : 0,
-               game_ro);
+               game_ro,
+               caps_zero,
+               remount_denied);
         fflush(stdout);
         _exit(0);
     }
