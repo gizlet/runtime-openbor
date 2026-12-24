@@ -1,0 +1,31 @@
+id = "io.gizlet.runtime-openbor"
+name = "OpenBOR Runtime"
+version = "0.1.0"
+kind = "runtime"
+runtime = 1
+license = "BSD-3-Clause"
+description = "OpenBOR 4.0 native ARM64 SDL2 beat-em-up engine runtime for Gizlet OS. Fn opens the system menu."
+color = "#c83e2b"
+
+[names]
+en = "OpenBOR Runtime"
+zh-CN = "OpenBOR 运行时"
+zh-TW = "OpenBOR 執行時期"
+ja = "OpenBOR ランタイム"
+ko = "OpenBOR 런타임"
+
+[descriptions]
+en = "Standalone OpenBOR 4.0 (SDL2 KMSDRM + OpenGL ES 2) beat-em-up engine runtime for Gizlet OS. Reuses Runtime 1 libraries and isolates saves, logs, and screenshots per profile. Fn opens the system menu."
+zh-CN = "适用于质子 OS 的 OpenBOR 4.0（SDL2 KMSDRM + OpenGL ES 2）原生 ARM64 清版动作游戏引擎共享运行时。复用 Runtime 1 系统库并按存档目录隔离游戏存档、日志与截图。Fn 打开系统菜单。"
+zh-TW = "適用於質子 OS 的 OpenBOR 4.0（SDL2 KMSDRM + OpenGL ES 2）原生 ARM64 橫向動作遊戲引擎共享執行時期。重用 Runtime 1 系統函式庫並依存檔目錄隔離存檔、日誌與截圖。Fn 開啟系統選單。"
+ja = "Gizlet OS 向け OpenBOR 4.0（SDL2 KMSDRM + OpenGL ES 2）ネイティブ ARM64 ベルトスクロールアクションエンジンランタイム。Runtime 1 を共有し、セーブ・ログ・スクリーンショットを分離します。Fn でシステムメニューを開きます。"
+ko = "Gizlet OS용 OpenBOR 4.0(SDL2 KMSDRM + OpenGL ES 2) 네이티브 ARM64 벨트스크롤 액션 엔진 런타임. Runtime 1 라이브러리를 공유하며 세이브, 로그, 스크린샷을 격리합니다. Fn으로 시스템 메뉴를 엽니다."
+
+[links]
+website = "https://github.com/DCurrent/openbor"
+
+[[packages]]
+target = "aarch64-unknown-linux-gnu"
+tier = "lite"
+rootfs = "runtime.sqfs"
+entry = "bin/launch"

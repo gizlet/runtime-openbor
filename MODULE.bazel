@@ -1,0 +1,49 @@
+module(
+    name = "gizlet_runtime_openbor",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "rules_cc", version = "0.2.28")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "gizlet_os", version = "0.0.0")
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    versions = ["1.100.0"],
+)
+use_repo(rust, "rust_toolchains")
+register_toolchains("@rust_toolchains//:all")
+
+archive_override(
+    module_name = "gizlet_os",
+    integrity = "sha256-lSJZG4Mh4PPwxMRcfs5Ykzf+2nsErLgWOEHyevPxlI0=",
+    strip_prefix = "os-d5a50933b374918d328e13f5604b514b26dc565f",
+    urls = ["https://github.com/gizlet/os/archive/d5a50933b374918d328e13f5604b514b26dc565f.tar.gz"],
+)
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "openbor_src",
+    downloaded_file_path = "openbor-541e59c5.tar.gz",
+    sha256 = "dec0fa2ecf24e16d4fa9b9a46fabf5e40697796489f935d677484106139830fc",
+    urls = ["https://github.com/DCurrent/openbor/archive/541e59c5525b22f706c2d0260831fe07b7ab8b2e.tar.gz"],
+)
+
+debian_ext = use_extension("@gizlet_os//devops/bazel/debian:repositories.bzl", "debian")
+use_repo(debian_ext, "debian_bookworm_arm64")
+
+debian_packages = use_repo_rule("@gizlet_os//devops/bazel/debian:repositories.bzl", "debian_packages")
+
+debian_packages(
+    name = "debian_forky_openbor",
+    lock = "//third_party/debian:packages.lock.json",
+)
+
+debian_sources = use_repo_rule("//third_party/debian:defs.bzl", "debian_sources")
+
+debian_sources(
+    name = "debian_forky_sources",
+    lock = "//third_party/debian:packages.lock.json",
+)

@@ -1,0 +1,53 @@
+load("@gizlet_os//devops/bazel/debian:defs.bzl", "debian_rootfs")
+load(":defs.bzl", "forky_sysroot", "openbor_build", "runtime_sqfs")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "defs.bzl",
+    "build_rootfs.sh",
+    "build_openbor.sh",
+    "build_runtime.sh",
+])
+
+debian_rootfs(
+    name = "bookworm_rootfs",
+    bootstrap_busybox = "@debian_bookworm_arm64//:bootstrap/bin/busybox",
+    debs = "@debian_bookworm_arm64//:debs",
+    script = ":build_rootfs.sh",
+)
+
+forky_sysroot(
+    name = "forky_sysroot",
+    bootstrap_rootfs = ":bookworm_rootfs",
+    debs = "@debian_forky_openbor//:debs",
+    directories = ["dev", "proc", "sys", "tmp", "run", "in", "out"],
+    out = "forky-sysroot.sqfs",
+)
+
+openbor_build(
+    name = "openbor",
+    copyright_out = "openbor.copyright",
+    openbor_bin = "OpenBOR.bin",
+    openbor_src = "@openbor_src//file",
+    patches = [
+        "//patches:gizlet_openbor.patch",
+    ],
+    sysroot = ":forky_sysroot",
+    test_bin = "test_spriteq_sort",
+)
+
+filegroup(
+    name = "openbor_test_bin",
+    srcs = [":openbor"],
+    output_group = "test_bin",
+)
+
+runtime_sqfs(
+    name = "runtime",
+    launch_bin = "//app:launch",
+    openbor_bin = ":OpenBOR.bin",
+    openbor_copyright = ":openbor.copyright",
+    out = "runtime.sqfs",
+    sysroot = ":forky_sysroot",
+)

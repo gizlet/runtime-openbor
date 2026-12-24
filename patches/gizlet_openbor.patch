@@ -1,0 +1,328 @@
+diff -ruN patch-orig/CMakeLists.txt patch-mod/CMakeLists.txt
+--- a/CMakeLists.txt	2026-11-12 12:58:57
++++ b/CMakeLists.txt	2026-12-25 04:00:33
+@@ -54,7 +54,7 @@
+ add_custom_target(VersionInfo ALL
+   COMMAND bash version.sh
+   COMMENT "Generating engine/version.h"
+-  WORKING_DIRECTORY ../engine
++  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/engine"
+ )
+ 
+ # Collect Source Files
+@@ -138,8 +138,8 @@
+ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${COMMON_COMPILER_FLAGS}")
+ set(CMAKE_C_FLAGS_DEBUG "-g -O0")
+ set(CMAKE_CXX_FLAGS_DEBUG "-g -O0")
+-set(CMAKE_C_FLAGS_RELEASE "-Werror -O3 -DNDEBUG")
+-set(CMAKE_CXX_FLAGS_RELEASE "-Werror -O3 -DNDEBUG")
++set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG")
++set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
+ 
+ # Default Includes
+ target_include_directories(${PROJECT_NAME} PRIVATE 
+@@ -167,10 +167,16 @@
+       -Wl,-Bstatic
+     )
+   endif() 
+-  target_link_libraries(${PROJECT_NAME} PUBLIC
+-    SDL2
+-    SDL2main
+-  )
++  if(BUILD_LINUX)
++    target_link_libraries(${PROJECT_NAME} PUBLIC
++      SDL2
++    )
++  else()
++    target_link_libraries(${PROJECT_NAME} PUBLIC
++      SDL2
++      SDL2main
++    )
++  endif()
+ endif()
+ 
+ # General Static Linkage
+@@ -182,8 +188,9 @@
+ 
+ if(USE_VORBIS)
+   add_definitions(-DOV_EXCLUDE_STATIC_CALLBACKS)
++  set(VORBISFILE_LIBRARY "vorbisfile" CACHE STRING "vorbisfile library or archive path")
+   target_link_libraries(${PROJECT_NAME} PUBLIC
+-    vorbisfile
++    ${VORBISFILE_LIBRARY}
+     vorbis
+     ogg
+   )
+@@ -198,7 +205,8 @@
+ endif()
+ 
+ if(USE_WEBM)
+-  target_link_libraries(${PROJECT_NAME} PUBLIC vpx)
++  set(VPX_LIBRARY "vpx" CACHE STRING "vpx library or archive path")
++  target_link_libraries(${PROJECT_NAME} PUBLIC ${VPX_LIBRARY})
+ endif()
+ 
+ if(USE_PTHREAD)
+@@ -231,13 +239,15 @@
+ endif()
+ 
+ # Distribution Preperation
+-add_custom_command(TARGET ${PROJECT_NAME}
+-  POST_BUILD
+-  COMMAND cp -a ../COMPILING.md ../engine/releases/COMPILING.txt
+-  COMMAND cp -a ../engine/LICENSE ../engine/releases/LICENSE.txt
+-  COMMAND cp -a ../engine/README ../engine/releases/README.txt
+-  COMMAND cp -a ../engine/translation.txt ../engine/releases/
+-)
++if(NOT GIZLET_BUILD)
++  add_custom_command(TARGET ${PROJECT_NAME}
++    POST_BUILD
++    COMMAND cp -a ../COMPILING.md ../engine/releases/COMPILING.txt
++    COMMAND cp -a ../engine/LICENSE ../engine/releases/LICENSE.txt
++    COMMAND cp -a ../engine/README ../engine/releases/README.txt
++    COMMAND cp -a ../engine/translation.txt ../engine/releases/
++  )
++endif()
+ 
+ # Debug CMake Variables
+ if(PRINT_ALL_VARS)
+diff -ruN patch-orig/cmake/linux.cmake patch-mod/cmake/linux.cmake
+--- a/cmake/linux.cmake	2026-11-12 12:58:57
++++ b/cmake/linux.cmake	2026-12-25 04:00:33
+@@ -31,11 +31,13 @@
+ endif()
+ 
+ # Distribution Preperation
+-add_custom_command(TARGET ${PROJECT_NAME}
+-  POST_BUILD
+-  COMMAND ${CMAKE_COMMAND} -E make_directory ../engine/releases/LINUX/Logs
+-  COMMAND ${CMAKE_COMMAND} -E make_directory ../engine/releases/LINUX/Paks
+-  COMMAND ${CMAKE_COMMAND} -E make_directory ../engine/releases/LINUX/Saves
+-  COMMAND ${CMAKE_COMMAND} -E make_directory ../engine/releases/LINUX/ScreenShots
+-  COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_NAME} ../engine/releases/LINUX/${PROJECT_NAME}${ARCH_SUFFIX}
+-)
++if(NOT GIZLET_BUILD)
++  add_custom_command(TARGET ${PROJECT_NAME}
++    POST_BUILD
++    COMMAND ${CMAKE_COMMAND} -E make_directory ../engine/releases/LINUX/Logs
++    COMMAND ${CMAKE_COMMAND} -E make_directory ../engine/releases/LINUX/Paks
++    COMMAND ${CMAKE_COMMAND} -E make_directory ../engine/releases/LINUX/Saves
++    COMMAND ${CMAKE_COMMAND} -E make_directory ../engine/releases/LINUX/ScreenShots
++    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_NAME} ../engine/releases/LINUX/${PROJECT_NAME}${ARCH_SUFFIX}
++  )
++endif()
+diff -ruN patch-orig/engine/openbor.c patch-mod/engine/openbor.c
+--- a/engine/openbor.c	2026-11-12 12:58:57
++++ b/engine/openbor.c	2026-12-25 04:00:33
+@@ -2911,13 +2911,21 @@
+     savedata.logo = 1;
+     savedata.uselog = 1;
+     savedata.debuginfo = 0;
++#ifdef GIZLET_HANDHELD
++    savedata.fullscreen = 1;
++#else
+     savedata.fullscreen = 0;
++#endif
+     savedata.fpslimit = 1; // default to vsync
+     savedata.stretch = 0;
+     savedata.swfilter = 0;
+ 
+     #ifdef SDL
++#ifdef GIZLET_HANDHELD
++    savedata.usegl = 0;
++#else
+     savedata.usegl = 1;
++#endif
+     savedata.hwfilter = 1;
+         #ifdef ANDROID
+         savedata.hwscale = 0.0;
+diff -ruN patch-orig/engine/sdl/control.c patch-mod/engine/sdl/control.c
+--- a/engine/sdl/control.c	2026-11-12 12:58:57
++++ b/engine/sdl/control.c	2026-12-25 04:00:33
+@@ -23,6 +23,7 @@
+ #endif
+ 
+ SDL_Joystick *joystick[JOY_LIST_TOTAL];         // SDL struct for joysticks
++SDL_GameController *gamecontroller[JOY_LIST_TOTAL]; // SDL GameController handles
+ SDL_Haptic *joystick_haptic[JOY_LIST_TOTAL];   // SDL haptic for joysticks
+ static int usejoy;						        // To be or Not to be used?
+ static int numjoy;						        // Number of Joy(s) found
+@@ -246,6 +247,7 @@
+ 	{
+ 		// new PC joystick code - forget about SDL joystick events, just do a state check
+ 		SDL_JoystickUpdate();
++		SDL_GameControllerUpdate();
+ 		for(i = 0; i < JOY_LIST_TOTAL; i++)
+ 		{
+ 			// reset state
+@@ -399,6 +401,10 @@
+        printf("\nWarning: Unable to initialize joystick in port: %d! SDL Error: %s\n", i, SDL_GetError());
+        return;
+     }
++    if (gamecontroller[i] == NULL && SDL_IsGameController(i))
++    {
++        gamecontroller[i] = SDL_GameControllerOpen(i);
++    }
+     joysticks[i].NumHats = SDL_JoystickNumHats(joystick[i]);
+     joysticks[i].NumAxes = SDL_JoystickNumAxes(joystick[i]);
+     joysticks[i].NumButtons = SDL_JoystickNumButtons(joystick[i]);
+@@ -457,8 +463,10 @@
+ */
+ void close_joystick(int i)
+ {
++	if(gamecontroller[i] != NULL) SDL_GameControllerClose(gamecontroller[i]);
+ 	if(joystick[i] != NULL) SDL_JoystickClose(joystick[i]);
+ 	if(joystick_haptic[i] != NULL) SDL_HapticClose(joystick_haptic[i]);
++	gamecontroller[i] = NULL;
+ 	joystick[i] = NULL;
+ 	joystick_haptic[i] = NULL;
+ 	reset_joystick_map(i);
+@@ -477,6 +485,7 @@
+ 	//memset(joysticks, 0, sizeof(s_joysticks) * JOY_LIST_TOTAL);
+ 	for(i = 0; i < JOY_LIST_TOTAL; i++)
+ 	{
++        gamecontroller[i] = NULL;
+         joystick[i] = NULL;
+         joystick_haptic[i] = NULL;
+ 		reset_joystick_map(i);
+@@ -906,6 +915,26 @@
+ 						if((joysticks[portnum].Data >> shiftby) & 1) k |= (1<<i);
+ 					}
+ 				}
++			}
++			if(player >= 0 && player < JOY_LIST_TOTAL && gamecontroller[player] != NULL)
++			{
++				SDL_GameController *gc = gamecontroller[player];
++				Sint16 lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX);
++				Sint16 ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
++				#define GIZLET_GC_UNBOUND(sdid) (pcontrols->settings[(sdid)] < JOY_LIST_FIRST || pcontrols->settings[(sdid)] > JOY_LIST_LAST)
++				if(GIZLET_GC_UNBOUND(SDID_MOVEUP) && (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_UP) || ly < -T_AXIS)) k |= FLAG_MOVEUP;
++				if(GIZLET_GC_UNBOUND(SDID_MOVEDOWN) && (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_DOWN) || ly > T_AXIS)) k |= FLAG_MOVEDOWN;
++				if(GIZLET_GC_UNBOUND(SDID_MOVELEFT) && (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_LEFT) || lx < -T_AXIS)) k |= FLAG_MOVELEFT;
++				if(GIZLET_GC_UNBOUND(SDID_MOVERIGHT) && (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || lx > T_AXIS)) k |= FLAG_MOVERIGHT;
++				if(GIZLET_GC_UNBOUND(SDID_ATTACK) && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_A)) k |= FLAG_ATTACK;
++				if(GIZLET_GC_UNBOUND(SDID_JUMP) && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_B)) k |= FLAG_JUMP;
++				if(GIZLET_GC_UNBOUND(SDID_SPECIAL) && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_X)) k |= FLAG_SPECIAL;
++				if(GIZLET_GC_UNBOUND(SDID_ATTACK2) && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_Y)) k |= FLAG_ATTACK2;
++				if(GIZLET_GC_UNBOUND(SDID_ATTACK3) && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) k |= FLAG_ATTACK3;
++				if(GIZLET_GC_UNBOUND(SDID_ATTACK4) && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) k |= FLAG_ATTACK4;
++				if(GIZLET_GC_UNBOUND(SDID_START) && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_START)) k |= FLAG_START;
++				if(GIZLET_GC_UNBOUND(SDID_ESC) && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK)) k |= FLAG_ESC;
++				#undef GIZLET_GC_UNBOUND
+ 			}
+ 		}
+ 		pcontrols->kb_break = 0;
+diff -ruN patch-orig/engine/sdl/sdlport.c patch-mod/engine/sdl/sdlport.c
+--- a/engine/sdl/sdlport.c	2026-11-12 12:58:57
++++ b/engine/sdl/sdlport.c	2026-12-25 04:00:33
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include "sdlport.h"
++#include "version.h"
+ #include "packfile.h"
+ #include "ram.h"
+ #include "video.h"
+@@ -94,6 +95,18 @@
+ 	}
+ #endif
+ 
++	if(argc >= 2) {
++		if(strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-v") == 0) {
++			fprintf(stdout, "%s %s\n", VERSION_NAME, VERSION);
++			return 0;
++		}
++		if(strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
++			fprintf(stdout, "Usage: %s [path/to/game.pak]\n", argv[0]);
++			fprintf(stdout, "       %s --version | --help\n", argv[0]);
++			return 0;
++		}
++	}
++
+ 	setSystemRam();
+ 	initSDL();
+ 
+@@ -123,10 +136,17 @@
+ 
+    // Test command line argument to launch MOD
+    int romArg = 0;
+-   if(argc == 2) {
+-      memcpy(packfile, argv[1], strlen(argv[1]));
++   if(argc >= 2 && argv[1][0] != '\0') {
++      int n = snprintf(packfile, sizeof(packfile), "%s", argv[1]);
++      if(n < 0 || (size_t)n >= sizeof(packfile)) {
++         fprintf(stderr, "OpenBOR: packfile path too long\n");
++         borExit(EXIT_FAILURE);
++      }
+       if(fileExists(packfile)) {
+          romArg = 1;
++      } else {
++         fprintf(stderr, "OpenBOR: packfile not found: %s\n", packfile);
++         borExit(EXIT_FAILURE);
+       }
+    }
+ 
+diff -ruN patch-orig/engine/sdl/video.c patch-mod/engine/sdl/video.c
+--- a/engine/sdl/video.c	2026-11-12 12:58:57
++++ b/engine/sdl/video.c	2026-12-25 04:00:33
+@@ -42,7 +42,7 @@
+ void initSDL()
+ {
+ 	SDL_DisplayMode video_info;
+-	int init_flags = SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC;
++	int init_flags = SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC;
+ 
+ 	SDL_SetHint(SDL_HINT_VIDEO_HIGHDPI_DISABLED, "0");
+ 
+diff -ruN patch-orig/engine/version.sh patch-mod/engine/version.sh
+--- a/engine/version.sh	2026-11-12 12:58:57
++++ b/engine/version.sh	2026-12-25 04:00:33
+@@ -11,17 +11,16 @@
+ # a version.h as well as the environment variable to be used.
+ 
+ function get_revnum {
+-  if test -d "../.git" || test -d ".git"; then
++  if [ -n "${OPENBOR_VERSION_BUILD:-}" ] || [ -n "${OPENBOR_VERSION_COMMIT:-}" ]; then
++    VERSION_BUILD="${OPENBOR_VERSION_BUILD:-7610}"
++    VERSION_COMMIT="${OPENBOR_VERSION_COMMIT:-541e59c}"
++  elif test -d "../.git" || test -d ".git"; then
+     VERSION_BUILD=`git rev-list --count HEAD`
+     # get commit hash, 7 chars in length is enough, and still work when supply as URL on github.com
+     VERSION_COMMIT=`git rev-parse HEAD | cut -c -7`
+-  else # manually add build number if missing
+-	echo "Missing version build, please add it manually and press ENTER: "; read -r VERSION_BUILD
+-	echo "Missing version commit, please add it manually and press ENTER: "; read -r VERSION_COMMIT
+-  if [ -z $VERSION_BUILD ]; then VERSION_BUILD=0; fi
+-  if [ -z $VERSION_COMMIT ]; then VERSION_COMMIT="0000000"; fi
+-	echo "VERSION_BUILD is set to: $VERSION_BUILD"
+-	echo "VERSION_COMMIT is set to: $VERSION_COMMIT"
++  else
++    VERSION_BUILD=7610
++    VERSION_COMMIT="541e59c"
+   fi
+ }
+ 
+@@ -31,7 +30,11 @@
+ VERSION_NAME="OpenBOR"
+ VERSION_MAJOR=4
+ VERSION_MINOR=0
+-VERSION_DATE=`date '+%Y%m%d%H%M%S'`
++if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
++  VERSION_DATE=`date -u -d "@$SOURCE_DATE_EPOCH" '+%Y%m%d%H%M%S' 2>/dev/null || date -u '+%Y%m%d%H%M%S'`
++else
++  VERSION_DATE=`date '+%Y%m%d%H%M%S'`
++fi
+ 
+ # if there's no commit hash then set string as usual way
+ # otherwise include it in the version string
+@@ -188,9 +191,7 @@
+ 7za a -t7z -mx9 -r -x!.svn "./releases/OpenBOR $VERSION.7z" ./releases/*
+ }
+ 
+-export LC_MESSAGES=en_US.UTF-8
+-export LC_TIME=en_US.UTF-8
+-export LC_ALL=en_US.UTF-8
++export LC_ALL="${LC_ALL:-C}"
+ 
+ case $1 in
+ 1)
