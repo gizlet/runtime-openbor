@@ -434,6 +434,67 @@ static int mount_squashfs_loop(const char *sqfs_path, const char *target) {
     return 0;
 }
 
+static char *run_gizlet_input_resolve(void) {
+    int pipefd[2];
+    if (pipe2(pipefd, O_CLOEXEC) != 0) {
+        return NULL;
+    }
+    pid_t parent_pid = getpid();
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return NULL;
+    }
+    if (pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (getppid() != parent_pid) {
+            _exit(127);
+        }
+        dup2(pipefd[1], STDOUT_FILENO);
+        int devnull = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        if (devnull >= 0) {
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        close(pipefd[0]);
+        close(pipefd[1]);
+        char *argv[] = {"gizlet", "input", "resolve", "--sh", NULL};
+        execvp("gizlet", argv);
+        _exit(127);
+    }
+    close(pipefd[1]);
+    size_t cap = 16384;
+    size_t len = 0;
+    char *buf = malloc(cap);
+    if (buf) {
+        ssize_t n;
+        while ((n = read(pipefd[0], buf + len, cap - len - 1)) > 0) {
+            len += (size_t)n;
+            if (len + 1 >= cap) {
+                if (cap >= 65536) {
+                    break;
+                }
+                cap *= 2;
+                char *next = realloc(buf, cap);
+                if (!next) {
+                    break;
+                }
+                buf = next;
+            }
+        }
+        buf[len] = '\0';
+    }
+    close(pipefd[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        free(buf);
+        return NULL;
+    }
+    return buf;
+}
+
 static int chown_tree_safe_fd(int dirfd, uid_t uid, gid_t gid, int depth) {
     if (depth > 32) {
         errno = ELOOP;
@@ -904,7 +965,8 @@ int main(int argc, char **argv) {
         use_loop = 1;
     }
 
-    /* Capture host-side env before entering private namespaces. */
+    /* Capture host-side input mapping & env before entering private namespaces. */
+    char *input_sh = run_gizlet_input_resolve();
     const char *sdl_vdrv = getenv("SDL_VIDEODRIVER");
     const char *sdl_adrv = getenv("SDL_AUDIODRIVER");
     const char *sdl_gc = getenv("SDL_GAMECONTROLLERCONFIG");
@@ -952,17 +1014,20 @@ int main(int argc, char **argv) {
     }
     if (!stage_base[0]) {
         fprintf(stderr, "launch: cannot find writable staging directory outside --save/--dir\n");
+        free(input_sh);
         return 1;
     }
     char stage_tmpl[PATH_MAX + 32];
     int tmpl_n = snprintf(stage_tmpl, sizeof(stage_tmpl), "%s/.openbor-launch-XXXXXX", stage_base);
     if (tmpl_n < 0 || (size_t)tmpl_n >= sizeof(stage_tmpl)) {
         fprintf(stderr, "launch: staging directory path too long\n");
+        free(input_sh);
         return 1;
     }
     char *stage = mkdtemp(stage_tmpl);
     if (!stage) {
         perror("launch: mkdtemp");
+        free(input_sh);
         return 1;
     }
 
@@ -974,10 +1039,12 @@ int main(int argc, char **argv) {
     if (unshare(ns_flags) != 0) {
         perror("launch: unshare");
         rmdir(stage);
+        free(input_sh);
         return 1;
     }
     if (!is_root && setup_userns_maps(orig_uid, orig_gid) != 0) {
         rmdir(stage);
+        free(input_sh);
         return 1;
     }
 
@@ -985,6 +1052,7 @@ int main(int argc, char **argv) {
     if (pipe2(death_pipe, O_CLOEXEC) != 0) {
         perror("launch: pipe2 death");
         rmdir(stage);
+        free(input_sh);
         return 1;
     }
 
@@ -998,6 +1066,7 @@ int main(int argc, char **argv) {
         close(death_pipe[0]);
         close(death_pipe[1]);
         rmdir(stage);
+        free(input_sh);
         return 1;
     }
 
@@ -1008,6 +1077,7 @@ int main(int argc, char **argv) {
         int rc = wait_child_forwarding(pid1);
         close(death_pipe[1]);
         rmdir(stage);
+        free(input_sh);
         return rc;
     }
 
@@ -1260,6 +1330,13 @@ int main(int argc, char **argv) {
 
     if (sdl_gc && sdl_gc[0]) {
         if (asprintf(&env_gc, "SDL_GAMECONTROLLERCONFIG=%s", sdl_gc) < 0) _exit(1);
+    } else {
+        struct openbor_input_cfg parsed_cfg;
+        openbor_parse_input_sh(input_sh, &parsed_cfg);
+        char gc_buf[1024];
+        if (openbor_build_sdl_gamecontrollerconfig(&parsed_cfg, gc_buf, sizeof(gc_buf)) == 0) {
+            if (asprintf(&env_gc, "SDL_GAMECONTROLLERCONFIG=%s", gc_buf) < 0) _exit(1);
+        }
     }
 
     char *child_env[36];

@@ -183,8 +183,8 @@ GIZLET_GAMEPAD_A=south
 GIZLET_GAMEPAD_B=east
 GIZLET_GAMEPAD_X=north
 GIZLET_GAMEPAD_Y=west
-GIZLET_GAMEPAD_L1=left_shoulder
-GIZLET_GAMEPAD_R1=right_shoulder
+GIZLET_GAMEPAD_L1=right_shoulder
+GIZLET_GAMEPAD_R1=left_shoulder
 GIZLET_GAMEPAD_L2=left_trigger
 GIZLET_GAMEPAD_R2=right_trigger
 GIZLET_GAMEPAD_SELECT=back
@@ -448,8 +448,13 @@ do
         exit 1
     }
 done
-if printf '%s\n' "$pw_env_out" | grep -q '^ENV SDL_GAMECONTROLLERCONFIG='; then
-    echo "FAIL: unexpected default SDL_GAMECONTROLLERCONFIG override in child_env:" >&2
+printf '%s\n' "$pw_env_out" | grep -q 'ENV SDL_GAMECONTROLLERCONFIG=030081b85e0400008e02000010010000,Microsoft X-Box 360 pad,a:b1,b:b0,x:b2,y:b3,leftshoulder:b5,rightshoulder:b4,' || {
+    echo "FAIL: missing/unexpected canonical Xbox 360 SDL_GAMECONTROLLERCONFIG in child_env:" >&2
+    printf '%s\n' "$pw_env_out" >&2
+    exit 1
+}
+if printf '%s\n' "$pw_env_out" | grep -q 'r36s_Gamepad'; then
+    echo "FAIL: unexpected legacy r36s_Gamepad in child_env:" >&2
     printf '%s\n' "$pw_env_out" >&2
     exit 1
 fi

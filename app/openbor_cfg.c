@@ -31,6 +31,21 @@ static void copy_str(char *dst, size_t dst_sz, const char *src) {
     dst[n] = '\0';
 }
 
+static void trim_ws(char *s) {
+    size_t len = strlen(s);
+    while (len > 0 && (s[len - 1] == '\n' || s[len - 1] == '\r' ||
+                       s[len - 1] == ' ' || s[len - 1] == '\t')) {
+        s[--len] = '\0';
+    }
+    size_t start = 0;
+    while (s[start] == ' ' || s[start] == '\t') {
+        start++;
+    }
+    if (start > 0) {
+        memmove(s, s + start, len - start + 1);
+    }
+}
+
 static int has_pak_suffix(const char *name) {
     size_t len = strlen(name);
     if (len < 4) {
@@ -74,6 +89,227 @@ int openbor_valid_rel_entry(const char *entry) {
         p = slash + 1;
     }
     return 1;
+}
+
+struct token_entry {
+    const char *name;
+    const char *token;
+};
+
+/*
+ * Canonical Gizlet OS Xbox 360 virtual gamepad (`Microsoft X-Box 360 pad`,
+ * 045e:028e v0x0110) real Linux `xpad` SDL2 tokens:
+ *   south=b0, east=b1, west=b2 (BTN_NORTH/BTN_X), north=b3 (BTN_WEST/BTN_Y),
+ *   L1=b4, R1=b5, L2=a2, R2=a5, back=b6, start=b7, L3=b9, R3=b10, dpad=h0.*.
+ * "guide" (b8 / Fn) is intentionally omitted so Gizlet OS always owns Fn.
+ */
+static const struct token_entry k_xbox360_sdl_table[] = {
+    {"south", "b0"},
+    {"east", "b1"},
+    {"west", "b2"},
+    {"north", "b3"},
+    {"left_shoulder", "b4"},
+    {"right_shoulder", "b5"},
+    {"left_trigger", "a2"},
+    {"right_trigger", "a5"},
+    {"back", "b6"},
+    {"start", "b7"},
+    {"left_stick", "b9"},
+    {"right_stick", "b10"},
+    {"dpad_up", "h0.1"},
+    {"dpad_down", "h0.4"},
+    {"dpad_left", "h0.8"},
+    {"dpad_right", "h0.2"},
+};
+
+const char *openbor_xbox360_sdl_token(const char *pos) {
+    if (!pos || !pos[0]) {
+        return NULL;
+    }
+    for (size_t i = 0; i < sizeof(k_xbox360_sdl_table) / sizeof(k_xbox360_sdl_table[0]); i++) {
+        if (strcmp(pos, k_xbox360_sdl_table[i].name) == 0) {
+            return k_xbox360_sdl_table[i].token;
+        }
+    }
+    return NULL;
+}
+
+static const char *const k_gamepad_var_suffixes[GIZLET_BTN_COUNT] = {
+    "UP", "DOWN", "LEFT", "RIGHT",
+    "A", "B", "X", "Y",
+    "L1", "R1", "L2", "R2",
+    "SELECT", "START", "L3", "R3",
+};
+
+static const char *const k_gamepad_defaults[GIZLET_BTN_COUNT] = {
+    "dpad_up", "dpad_down", "dpad_left", "dpad_right",
+    "east", "south", "north", "west",
+    "left_shoulder", "right_shoulder", "left_trigger", "right_trigger",
+    "back", "start", "left_stick", "right_stick",
+};
+
+static void unquote_sh_value(const char *raw, char *out, size_t out_sz) {
+    size_t len = strlen(raw);
+    if (len >= 2 && raw[0] == '\'' && raw[len - 1] == '\'') {
+        size_t j = 0;
+        for (size_t i = 1; i + 1 < len && j + 1 < out_sz; i++) {
+            if (raw[i] == '\'' && i + 4 <= len - 1 &&
+                raw[i + 1] == '\\' && raw[i + 2] == '\'' && raw[i + 3] == '\'') {
+                out[j++] = '\'';
+                i += 3;
+            } else {
+                out[j++] = raw[i];
+            }
+        }
+        out[j] = '\0';
+        return;
+    }
+    if (len >= 2 && raw[0] == '"' && raw[len - 1] == '"') {
+        size_t copy_len = len - 2;
+        if (copy_len >= out_sz) {
+            copy_len = out_sz - 1;
+        }
+        memcpy(out, raw + 1, copy_len);
+        out[copy_len] = '\0';
+        return;
+    }
+    copy_str(out, out_sz, raw);
+}
+
+void openbor_parse_input_sh(const char *sh_text, struct openbor_input_cfg *out) {
+    memset(out, 0, sizeof(*out));
+    for (int i = 0; i < GIZLET_BTN_COUNT; i++) {
+        copy_str(out->gamepad[i], OPENBOR_CFG_MAX_STR, k_gamepad_defaults[i]);
+    }
+    if (!sh_text || !sh_text[0]) {
+        return;
+    }
+
+    const char *p = sh_text;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t line_len = nl ? (size_t)(nl - p) : strlen(p);
+        while (line_len > 0 && (p[line_len - 1] == '\r' ||
+                                p[line_len - 1] == ' ' ||
+                                p[line_len - 1] == '\t')) {
+            line_len--;
+        }
+        if (line_len > 0 && line_len < 2048) {
+            char line[2048];
+            memcpy(line, p, line_len);
+            line[line_len] = '\0';
+            char *eq = strchr(line, '=');
+            if (eq) {
+                *eq = '\0';
+                const char *key = line;
+                char val[OPENBOR_CFG_MAX_STR];
+                unquote_sh_value(eq + 1, val, sizeof(val));
+
+                if (strcmp(key, "GIZLET_INPUT_FROM_FILE") == 0) {
+                    out->from_file = (strcmp(val, "1") == 0) ? 1 : 0;
+                } else if (strcmp(key, "GIZLET_SWAP_AB_RESOLVED") == 0) {
+                    out->swap_ab = (strcmp(val, "1") == 0) ? 1 : 0;
+                } else if (strncmp(key, "GIZLET_GAMEPAD_", 15) == 0) {
+                    const char *sfx = key + 15;
+                    for (int i = 0; i < GIZLET_BTN_COUNT; i++) {
+                        if (strcmp(sfx, k_gamepad_var_suffixes[i]) == 0) {
+                            copy_str(out->gamepad[i], OPENBOR_CFG_MAX_STR, val);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!nl) {
+            break;
+        }
+        p = nl + 1;
+    }
+}
+
+static const char *first_token_from_csv(const char *csv) {
+    if (!csv || !csv[0]) {
+        return NULL;
+    }
+    char copy[OPENBOR_CFG_MAX_STR];
+    copy_str(copy, sizeof(copy), csv);
+    char *tok = copy;
+    while (tok && *tok) {
+        char *comma = strchr(tok, ',');
+        if (comma) {
+            *comma = '\0';
+        }
+        trim_ws(tok);
+        const char *mapped = openbor_xbox360_sdl_token(tok);
+        if (mapped) {
+            return mapped;
+        }
+        tok = comma ? (comma + 1) : NULL;
+    }
+    return NULL;
+}
+
+int openbor_build_sdl_gamecontrollerconfig(const struct openbor_input_cfg *cfg,
+                                           char *out, size_t out_sz) {
+    /*
+     * SDL GameController uses Xbox positional naming (a=South, b=East, x=West,
+     * y=North), while Gizlet logical names follow Nintendo lettering (B=South,
+     * A=East, Y=West, X=North). Map each SDL slot to its positional Gizlet
+     * counterpart so default games see standard Xbox 360 controls
+     * (a:b0,b:b1,x:b2,y:b3) while preserving custom user remaps.
+     */
+    const int undo_ui_swap = (cfg && cfg->swap_ab && !cfg->from_file);
+    const struct {
+        const char *sdl_name;
+        int btn_idx;
+    } fields[] = {
+        {"a", undo_ui_swap ? GIZLET_BTN_A : GIZLET_BTN_B},
+        {"b", undo_ui_swap ? GIZLET_BTN_B : GIZLET_BTN_A},
+        {"x", GIZLET_BTN_Y},
+        {"y", GIZLET_BTN_X},
+        {"leftshoulder", GIZLET_BTN_L1},
+        {"rightshoulder", GIZLET_BTN_R1},
+        {"lefttrigger", GIZLET_BTN_L2},
+        {"righttrigger", GIZLET_BTN_R2},
+        {"back", GIZLET_BTN_SELECT},
+        {"start", GIZLET_BTN_START},
+        {"leftstick", GIZLET_BTN_L3},
+        {"rightstick", GIZLET_BTN_R3},
+        {"dpup", GIZLET_BTN_UP},
+        {"dpdown", GIZLET_BTN_DOWN},
+        {"dpleft", GIZLET_BTN_LEFT},
+        {"dpright", GIZLET_BTN_RIGHT},
+    };
+    static const char *const k_vpad_headers[2] = {
+        "030081b85e0400008e02000010010000,Microsoft X-Box 360 pad,",
+        "030000005e0400008e02000010010000,Microsoft X-Box 360 pad,",
+    };
+
+    if (!cfg || !out || out_sz < 128) {
+        return -1;
+    }
+    char body[512];
+    size_t bpos = 0;
+    body[0] = '\0';
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        const char *tok = first_token_from_csv(cfg->gamepad[fields[i].btn_idx]);
+        if (!tok) {
+            continue;
+        }
+        int w = snprintf(body + bpos, sizeof(body) - bpos, "%s:%s,", fields[i].sdl_name, tok);
+        if (w < 0 || bpos + (size_t)w >= sizeof(body)) {
+            return -1;
+        }
+        bpos += (size_t)w;
+    }
+    int n = snprintf(out, out_sz,
+                     "%s%sguide:b8,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Linux,\n"
+                     "%s%sguide:b8,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Linux,",
+                     k_vpad_headers[0], body, k_vpad_headers[1], body);
+    if (n < 0 || (size_t)n >= out_sz) {
+        return -1;
+    }
+    return 0;
 }
 
 static int safe_open_dir_root(const char *path) {
