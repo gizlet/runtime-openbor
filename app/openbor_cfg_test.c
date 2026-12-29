@@ -50,30 +50,44 @@ static void test_valid_rel_entry(void) {
 }
 
 static void test_input_resolve_and_sdl_config(void) {
-    const char *sh =
+    struct openbor_input_cfg cfg;
+    char sdl_cfg[1024];
+
+    /* Token lookup matches real Linux xpad wire order and excludes Guide (Fn). */
+    assert(strcmp(openbor_xbox360_sdl_token("south"), "b0") == 0);
+    assert(strcmp(openbor_xbox360_sdl_token("east"), "b1") == 0);
+    assert(strcmp(openbor_xbox360_sdl_token("west"), "b2") == 0);
+    assert(strcmp(openbor_xbox360_sdl_token("north"), "b3") == 0);
+    assert(strcmp(openbor_xbox360_sdl_token("left_trigger"), "a2") == 0);
+    assert(strcmp(openbor_xbox360_sdl_token("right_trigger"), "a5") == 0);
+    assert(openbor_xbox360_sdl_token("guide") == NULL);
+
+    /* Default (and UI-only swap_ab without custom file) emits standard Xbox 360 layout. */
+    openbor_parse_input_sh(NULL, &cfg);
+    assert(openbor_build_sdl_gamecontrollerconfig(&cfg, sdl_cfg, sizeof(sdl_cfg)) == 0);
+    assert(strstr(sdl_cfg, "030081b85e0400008e02000010010000,Microsoft X-Box 360 pad,a:b0,b:b1,x:b2,y:b3,") == sdl_cfg);
+    assert(strstr(sdl_cfg, "\n030000005e0400008e02000010010000,Microsoft X-Box 360 pad,a:b0,b:b1,x:b2,y:b3,") != NULL);
+    assert(strstr(sdl_cfg, "r36s_Gamepad") == NULL);
+    assert(strstr(sdl_cfg, "guide:b8,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Linux,") != NULL);
+
+    /* Custom file remap preserves user bindings (including swapped shoulders & face buttons). */
+    const char *sh_custom =
         "GIZLET_INPUT_VERSION=1\n"
+        "GIZLET_INPUT_FROM_FILE=1\n"
         "GIZLET_SWAP_AB_RESOLVED=1\n"
         "GIZLET_GAMEPAD_A=south\n"
         "GIZLET_GAMEPAD_B=east\n"
         "GIZLET_GAMEPAD_X=north\n"
         "GIZLET_GAMEPAD_Y=west\n"
+        "GIZLET_GAMEPAD_L1=right_shoulder\n"
+        "GIZLET_GAMEPAD_R1=left_shoulder\n"
         "GIZLET_GAMEPAD_START='start'\n"
         "GIZLET_GAMEPAD_SELECT=\"back\"\n";
-
-    struct openbor_input_cfg cfg;
-    openbor_parse_input_sh(sh, &cfg);
+    openbor_parse_input_sh(sh_custom, &cfg);
+    assert(cfg.from_file == 1);
     assert(cfg.swap_ab == 1);
-    assert(openbor_r36s_gamepad_btn("south") == 0);
-    assert(openbor_r36s_gamepad_btn("east") == 1);
-    assert(openbor_r36s_gamepad_btn("guide") == -1);
-
-    char sdl_cfg[1024];
     assert(openbor_build_sdl_gamecontrollerconfig(&cfg, sdl_cfg, sizeof(sdl_cfg)) == 0);
-    assert(strstr(sdl_cfg, "19000000010000008811000088010000,r36s_Gamepad,") == sdl_cfg);
-    assert(strstr(sdl_cfg, "a:b0,") != NULL);
-    assert(strstr(sdl_cfg, "b:b1,") != NULL);
-    assert(strstr(sdl_cfg, "guide:b10,") != NULL);
-    assert(strstr(sdl_cfg, "platform:Linux,") != NULL);
+    assert(strstr(sdl_cfg, "030081b85e0400008e02000010010000,Microsoft X-Box 360 pad,a:b1,b:b0,x:b2,y:b3,leftshoulder:b5,rightshoulder:b4,") == sdl_cfg);
 }
 
 static void test_workspace_file_and_dir_and_symlink_defense(void) {
