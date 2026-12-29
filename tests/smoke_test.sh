@@ -448,11 +448,11 @@ do
         exit 1
     }
 done
-printf '%s\n' "$pw_env_out" | grep -q 'ENV SDL_GAMECONTROLLERCONFIG=19000000010000008811000088010000,r36s_Gamepad,a:b0,b:b1,' || {
-    echo "FAIL: missing/unexpected SDL_GAMECONTROLLERCONFIG in child_env:" >&2
+if printf '%s\n' "$pw_env_out" | grep -q '^ENV SDL_GAMECONTROLLERCONFIG='; then
+    echo "FAIL: unexpected default SDL_GAMECONTROLLERCONFIG override in child_env:" >&2
     printf '%s\n' "$pw_env_out" >&2
     exit 1
-}
+fi
 
 if [ ! -e /run/pipewire ]; then
     printf '%s\n' "$pw_env_out" | grep -Fxq 'PW_DIR=0' || {

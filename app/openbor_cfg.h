@@ -7,48 +7,9 @@
 extern "C" {
 #endif
 
-#define OPENBOR_CFG_MAX_STR 512
-
-enum {
-    GIZLET_BTN_UP = 0,
-    GIZLET_BTN_DOWN,
-    GIZLET_BTN_LEFT,
-    GIZLET_BTN_RIGHT,
-    GIZLET_BTN_A,
-    GIZLET_BTN_B,
-    GIZLET_BTN_X,
-    GIZLET_BTN_Y,
-    GIZLET_BTN_L1,
-    GIZLET_BTN_R1,
-    GIZLET_BTN_L2,
-    GIZLET_BTN_R2,
-    GIZLET_BTN_SELECT,
-    GIZLET_BTN_START,
-    GIZLET_BTN_L3,
-    GIZLET_BTN_R3,
-    GIZLET_BTN_COUNT
-};
-
-struct openbor_input_cfg {
-    int swap_ab;
-    char gamepad[GIZLET_BTN_COUNT][OPENBOR_CFG_MAX_STR];
-};
-
 /* Validates a relative --entry path (no leading/trailing '/', no '..', no '.',
  * no backslashes, no control characters, no empty segments). */
 int openbor_valid_rel_entry(const char *entry);
-
-/* Parses `gizlet input resolve --sh` output into cfg with sensible defaults. */
-void openbor_parse_input_sh(const char *sh_text, struct openbor_input_cfg *out);
-
-/* Maps a Gizlet logical gamepad position (e.g. "east", "left_shoulder") to
- * the r36s_Gamepad SDL joystick button index, or -1 if unsupported/reserved
- * ("guide" always returns -1 because Gizlet OS owns Fn). */
-int openbor_r36s_gamepad_btn(const char *pos);
-
-/* Builds an SDL2 SDL_GAMECONTROLLERCONFIG line for r36s_Gamepad from cfg. */
-int openbor_build_sdl_gamecontrollerconfig(const struct openbor_input_cfg *cfg,
-                                           char *out, size_t out_sz);
 
 /* Prepares an isolated writable OpenBOR workspace under save_dir:
  *   <save_dir>/Saves, <save_dir>/ScreenShots, <save_dir>/Logs

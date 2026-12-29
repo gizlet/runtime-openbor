@@ -49,33 +49,6 @@ static void test_valid_rel_entry(void) {
     assert(openbor_valid_rel_entry("paks/bad\nname.pak") == 0);
 }
 
-static void test_input_resolve_and_sdl_config(void) {
-    const char *sh =
-        "GIZLET_INPUT_VERSION=1\n"
-        "GIZLET_SWAP_AB_RESOLVED=1\n"
-        "GIZLET_GAMEPAD_A=south\n"
-        "GIZLET_GAMEPAD_B=east\n"
-        "GIZLET_GAMEPAD_X=north\n"
-        "GIZLET_GAMEPAD_Y=west\n"
-        "GIZLET_GAMEPAD_START='start'\n"
-        "GIZLET_GAMEPAD_SELECT=\"back\"\n";
-
-    struct openbor_input_cfg cfg;
-    openbor_parse_input_sh(sh, &cfg);
-    assert(cfg.swap_ab == 1);
-    assert(openbor_r36s_gamepad_btn("south") == 0);
-    assert(openbor_r36s_gamepad_btn("east") == 1);
-    assert(openbor_r36s_gamepad_btn("guide") == -1);
-
-    char sdl_cfg[1024];
-    assert(openbor_build_sdl_gamecontrollerconfig(&cfg, sdl_cfg, sizeof(sdl_cfg)) == 0);
-    assert(strstr(sdl_cfg, "19000000010000008811000088010000,r36s_Gamepad,") == sdl_cfg);
-    assert(strstr(sdl_cfg, "a:b0,") != NULL);
-    assert(strstr(sdl_cfg, "b:b1,") != NULL);
-    assert(strstr(sdl_cfg, "guide:b10,") != NULL);
-    assert(strstr(sdl_cfg, "platform:Linux,") != NULL);
-}
-
 static void test_workspace_file_and_dir_and_symlink_defense(void) {
     char tmp_tmpl[] = "/tmp/openbor-cfg-test-XXXXXX";
     char *tmp = mkdtemp(tmp_tmpl);
@@ -142,7 +115,6 @@ static void test_workspace_file_and_dir_and_symlink_defense(void) {
 
 int main(void) {
     test_valid_rel_entry();
-    test_input_resolve_and_sdl_config();
     test_workspace_file_and_dir_and_symlink_defense();
     printf("openbor_cfg_test: ALL PASSED\n");
     return 0;
